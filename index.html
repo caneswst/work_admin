@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>工作項目分發與追蹤系統 (完全編輯版)</title>
+    <!-- 引入 FullCalendar 日曆庫 -->
+    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js'></script>
+    <style>
+        :root {
+            --bg-color: #f4f6f9;
+            --card-bg: #ffffff;
+            --primary: #007bff;
+            --success-bg: #d4edda;
+            --success-text: #155724;
+            --danger-bg: #f8d7da;
+            --danger-text: #721c24;
+            --border-color: #dee2e6;
+        }
+
+        body { font-family: "Microsoft JhengHei", "Heiti TC", sans-serif; background: var(--bg-color); margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1400px; margin: 0 auto; background: var(--card-bg); padding: 25px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 20px; }
+
+        /* 登入界面 */
+        #login-screen { max-width: 400px; margin: 50px auto; text-align: center; padding: 30px; border: 1px solid #ddd; border-radius: 8px; background: white; }
+        input, select, button { padding: 10px; margin: 5px 0; border-radius: 5px; border: 1px solid #ccc; width: 100%; box-sizing: border-box; }
+        button { background: var(--primary); color: white; border: none; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        button:hover { background: #0056b3; }
+        .btn-small { width: auto; padding: 5px 12px; font-size: 0.9em; display: inline-block; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #a71d2a; }
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #218838; }
+        .btn-secondary { background: #6c757d; }
+        .btn-secondary:hover { background: #5a6268; }
+
+        /* 主界面 */
+        #app-screen { display: none; }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid #eee; padding-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+        
+        .today-alert { 
+            background: #fff3cd; color: #856404; padding: 15px; border-radius: 5px; 
+            margin-bottom: 20px; border-left: 5px solid #ffc107; 
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+        }
+
+        /* 新增與篩選區域 */
+        .action-area {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; 
+            background: #e9ecef; padding: 15px; border-radius: 8px; margin-bottom: 20px; align-items: end;
+        }
+        .control-group { display: flex; flex-direction: column; }
+        .control-group label { font-size: 0.85em; margin-bottom: 3px; color: #666; font-weight: bold; }
+        
+        .filter-section {
+            background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #ddd;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end;
+        }
+        .filter-title { grid-column: 1 / -1; font-size: 0.9em; color: #495057; margin-bottom: 5px; font-weight: bold; border-bottom: 1px solid #ddd; padding-bottom: 5px;}
+
+        /* 表格樣式 */
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; min-width: 950px; }
+        th, td { border: 1px solid var(--border-color); padding: 10px; text-align: left; vertical-align: middle; }
+        th { background-color: #343a40; color: white; white-space: nowrap; }
+        
+        /* 表格內輸入框樣式 - 關鍵修改 */
+        td input[type="text"], td input[type="date"] {
+            width: 95%; padding: 6px; border: 1px solid transparent; background: transparent; 
+            font-family: inherit; font-size: inherit; transition: 0.2s; border-radius: 4px;
+        }
+        td input[type="text"]:hover, td input[type="date"]:hover { 
+            border-color: #ccc; background: white; cursor: text; 
+        }
+        td input[type="text"]:focus, td input[type="date"]:focus { 
+            border-color: var(--primary); background: white; outline: none; box-shadow: 0 0 3px rgba(0,123,255,0.3);
+        }
+        /* 讓日期輸入框在表格裡看起來更像文字，直到被點擊 */
+        td input[type="date"] {
+            appearance: none; -webkit-appearance: none;
+        }
+
+        /* 狀態顏色邏輯 */
+        tr.status-ok { background-color: var(--success-bg); color: var(--success-text); }
+        tr.status-overdue { background-color: var(--danger-bg); color: var(--danger-text); animation: pulse 2s infinite; }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(248, 215, 218, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(248, 215, 218, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(248, 215, 218, 0); }
+        }
+
+        /* 日曆視圖 */
+        #calendar-container { display: none; height: 700px; margin-top: 20px; }
+        #table-container { display: block; }
+        
+        .view-btn-group { display: flex; gap: 10px; }
+        .active-view { background: #28a745 !important; }
+
+        /* 設置賬號密碼模態框 */
+        #settings-modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 1000;
+        }
+        .modal-content { background: white; padding: 20px; border-radius: 8px; width: 300px; }
+        
+        .data-tools { margin-top: 10px; display: flex; gap: 10px; justify-content: flex-end; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📋 工作項目分發與追蹤系統 (完全編輯版)</h1>
+
+    <!-- 登入界面 -->
+    <div id="login-screen">
+        <h3>系統登入</h3>
+        <p style="font-size:0.8em; color:#666;">首次使用請點擊下方「首次設定」</p>
+        <input type="text" id="login-user" placeholder="用戶名">
+        <input type="password" id="login-pass" placeholder="密碼">
+        <button onclick="handleLogin()">登入</button>
+        <button onclick="showSettings()" style="background:#6c757d; margin-top:10px;">⚙️ 首次設定賬號/密碼</button>
+        <p id="login-msg" style="color:red; margin-top:10px;"></p>
+    </div>
+
+    <!-- 應用主界面 -->
+    <div id="app-screen">
+        <div class="header-bar">
+            <span>歡迎, <strong id="user-display"></strong></span>
+            <div class="view-btn-group">
+                <button class="btn-small active-view" id="btn-table" onclick="switchView('table')">📊 表格視圖</button>
+                <button class="btn-small" id="btn-calendar" onclick="switchView('calendar')">📅 日曆視圖</button>
+                <button class="btn-small btn-danger" onclick="logout()">登出</button>
+            </div>
+        </div>
+
+        <div class="today-alert">
+            <span id="date-display" style="font-weight:bold;"></span>
+            <span style="font-size:0.9em">🟢 綠色：正常/已完成 | 🔴 紅色：已過期</span>
+        </div>
+
+        <!-- 篩選區域 -->
+        <div class="filter-section">
+            <div class="filter-title">🔍 快速篩選檢視</div>
+            <div class="control-group">
+                <label>依同事篩選</label>
+                <input type="text" id="filter-assignee" placeholder="輸入姓名..." oninput="applyFilters()">
+            </div>
+            <div class="control-group">
+                <label>依月份篩選 (分發日期)</label>
+                <input type="month" id="filter-month" oninput="applyFilters()">
+            </div>
+            <div class="control-group">
+                <label>依項目關鍵字</label>
+                <input type="text" id="filter-project" placeholder="輸入項目名稱..." oninput="applyFilters()">
+            </div>
+            <div class="control-group">
+                <label>&nbsp;</label>
+                <button class="btn-small btn-secondary" onclick="resetFilters()">清除篩選</button>
+            </div>
+        </div>
+
+        <!-- 新增項目控制區 -->
+        <div class="action-area">
+            <div class="control-group">
+                <label>➕ 新增項目</label>
+                <input type="text" id="new-project" placeholder="項目名稱">
+            </div>
+            <div class="control-group">
+                <label>負責同事</label>
+                <input type="text" id="new-assignee" placeholder="姓名">
+            </div>
+            <div class="control-group">
+                <label>預計完成日期</label>
+                <input type="date" id="new-due-date">
+            </div>
+            <div class="control-group">
+                <label>&nbsp;</label>
+                <button onclick="addNewTask()">確認新增 (Enter)</button>
+            </div>
+        </div>
+
+        <!-- 數據工具 -->
+        <div class="data-tools">
+            <button class="btn-small btn-success" onclick="exportToCSV()">📥 導出數據 (Excel/CSV)</button>
+            <span style="font-size:0.8em; color:#666; align-self:center;">*建議定期導出備份</span>
+        </div>
+
+        <!-- 表格視圖 -->
+        <div id="table-container" class="table-responsive">
+            <table id="task-table">
+                <thead>
+                    <tr>
+                        <th width="5%">序號</th>
+                        <th width="18%">項目名稱</th>
+                        <th width="10%">負責人</th>
+                        <th width="10%">狀態</th>
+                        <th width="12%">預計完成<br><span style="font-size:0.7em; font-weight:normal">(可點擊修改)</span></th>
+                        <th width="12%">分發日期<br><span style="font-size:0.7em; font-weight:normal">(可點擊修改)</span></th>
+                        <th width="18%">檔案路徑</th>
+                        <th width="15%">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="task-body"></tbody>
+            </table>
+            <div id="empty-msg" style="text-align:center; padding:30px; color:#999; display:none;">
+                暫無符合條件的項目記錄
+            </div>
+        </div>
+
+        <!-- 日曆視圖 -->
+        <div id="calendar-container"></div>
+    </div>
+</div>
+
+<!-- 設置賬號密碼模態框 -->
+<div id="settings-modal">
+    <div class="modal-content">
+        <h3>⚙️ 設定管理員賬號</h3>
+        <p style="font-size:0.8em; color:#666;">請設定登入此網頁的賬號和密碼。</p>
+        <input type="text" id="set-user" placeholder="新用戶名">
+        <input type="password" id="set-pass" placeholder="新密碼">
+        <button onclick="saveCredentials()">保存並登入</button>
+        <button onclick="closeSettings()" style="background:#ccc; color:#333">取消</button>
+    </div>
+</div>
+
+<script>
+    // --- 數據管理層 ---
+    const DB_KEY_USERS = 'work_sys_users_v3';
+    const DB_KEY_TASKS = 'work_sys_tasks_v3';
+    let currentUser = null;
+    let tasks = [];
+    let calendarInstance = null;
+
+    window.onload = function() {
+        updateDateDisplay();
+        if (!localStorage.getItem(DB_KEY_USERS)) {
+            document.getElementById('login-msg').innerText = "未檢測到賬號，請先點擊「首次設定」";
+        }
+    };
+
+    function updateDateDisplay() {
+        const now = new Date();
+        const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+        document.getElementById('date-display').innerText = "今日：" + now.toLocaleDateString('zh-HK', options);
+    }
+
+    // --- 認證邏輯 ---
+    function showSettings() { document.getElementById('settings-modal').style.display = 'flex'; }
+    function closeSettings() { document.getElementById('settings-modal').style.display = 'none'; }
+    
+    function saveCredentials() {
+        const u = document.getElementById('set-user').value.trim();
+        const p = document.getElementById('set-pass').value.trim();
+        if (!u || !p) { alert("用戶名和密碼不能為空！"); return; }
+        localStorage.setItem(DB_KEY_USERS, JSON.stringify({ [u]: p }));
+        alert("賬號設定成功！現在自動登入。");
+        closeSettings();
+        handleLogin(u, p);
+    }
+
+    function handleLogin(preUser, prePass) {
+        const u = preUser || document.getElementById('login-user').value.trim();
+        const p = prePass || document.getElementById('login-pass').value.trim();
+        const storedUsers = JSON.parse(localStorage.getItem(DB_KEY_USERS) || '{}');
+        if (storedUsers[u] && storedUsers[u] === p) {
+            currentUser = u;
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('app-screen').style.display = 'block';
+            document.getElementById('user-display').innerText = currentUser;
+            loadTasks();
+        } else {
+            document.getElementById('login-msg').innerText = "用戶名或密碼錯誤";
+        }
+    }
+    function logout() { location.reload(); }
+
+    // --- 任務邏輯 ---
+    function loadTasks() {
+        const stored = localStorage.getItem(DB_KEY_TASKS);
+        tasks = stored ? JSON.parse(stored) : [];
+        applyFilters();
+        if (document.getElementById('calendar-container').style.display === 'block') {
+            renderCalendar();
+        }
+    }
+
+    function saveTasks() {
+        localStorage.setItem(DB_KEY_TASKS, JSON.stringify(tasks));
+        applyFilters(); // 保存後重新渲染以更新顏色
+        if (calendarInstance) renderCalendar();
+    }
+
+    function addNewTask() {
+        const proj = document.getElementById('new-project').value.trim();
+        const assign = document.getElementById('new-assignee').value.trim();
+        const due = document.getElementById('new-due-date').value;
+
+        if (!proj || !assign || !due) { alert("請填寫完整項目、同事及日期！"); return; }
+
+        let maxId = 0;
+        tasks.forEach(t => { if (t.id > maxId) maxId = t.id; });
+        
+        const newTask = {
+            id: maxId + 1,
+            project: proj,
+            assignee: assign,
+            status: '進行中',
+            dueDate: due,
+            filePath: '',
+            createDate: new Date().toISOString().split('T')[0],
+            updater: currentUser,
+            updateTime: new Date().toLocaleString()
+        };
+
+        tasks.push(newTask);
+        saveTasks();
+
+        document.getElementById('new-project').value = '';
+        document.getElementById('new-assignee').value = '';
+        document.getElementById('new-due-date').value = '';
+        document.getElementById('new-project').focus();
+    }
+
+    // 通用更新函數
+    function updateTaskField(index, field, value) {
+        tasks[index][field] = value;
+        tasks[index].updater = currentUser;
+        tasks[index].updateTime = new Date().toLocaleString();
+        saveTasks();
+    }
+
+    function deleteTask(index) {
+        if(confirm('確定要刪除這個項目嗎？此操作無法復原。')) {
+            tasks.splice(index, 1);
+            saveTasks();
+        }
+    }
+
+    // --- 篩選邏輯 ---
+    function applyFilters() {
+        const fAssignee = document.getElementById('filter-assignee').value.toLowerCase();
+        const fMonth = document.getElementById('filter-month').value;
+        const fProject = document.getElementById('filter-project').value.toLowerCase();
+        renderTable(fAssignee, fMonth, fProject);
+    }
+
+    function resetFilters() {
+        document.getElementById('filter-assignee').value = '';
+        document.getElementById('filter-month').value = '';
+        document.getElementById('filter-project').value = '';
+        applyFilters();
+    }
+
+    // --- 渲染邏輯 ---
+    function renderTable(fAssignee, fMonth, fProject) {
+        const tbody = document.getElementById('task-body');
+        tbody.innerHTML = '';
+        const todayStr = new Date().toISOString().split('T')[0];
+
+        const filteredTasks = tasks.filter(task => {
+            const matchAssignee = task.assignee.toLowerCase().includes(fAssignee);
+            const matchProject = task.project.toLowerCase().includes(fProject);
+            let matchMonth = true;
+            if (fMonth) {
+                matchMonth = task.createDate.startsWith(fMonth);
+            }
+            return matchAssignee && matchProject && matchMonth;
+        });
+
+        if (filteredTasks.length === 0) {
+            document.getElementById('empty-msg').style.display = 'block';
+            return;
+        }
+        document.getElementById('empty-msg').style.display = 'none';
+
+        filteredTasks.sort((a, b) => a.id - b.id);
+
+        filteredTasks.forEach(task => {
+            const originalIndex = tasks.indexOf(task);
+            const tr = document.createElement('tr');
+            
+            // 顏色判斷邏輯：如果未完成 且 預計日期 < 今日，則過期
+            let isOverdue = (task.status !== '已完成' && task.dueDate < todayStr);
+            tr.className = isOverdue ? 'status-overdue' : 'status-ok';
+
+            tr.innerHTML = `
+                <td><strong>${task.id}</strong></td>
+                <td>${task.project}</td>
+                <td>${task.assignee}</td>
+                <td>
+                    <select onchange="updateTaskField(${originalIndex}, 'status', this.value)" 
+                            ${task.status === '已完成' ? 'disabled style="background:#ddd; opacity:0.7"' : ''}>
+                        <option value="進行中" ${task.status === '進行中' ? 'selected' : ''}>進行中</option>
+                        <option value="已完成" ${task.status === '已完成' ? 'selected' : ''}>已完成</option>
+                    </select>
+                </td>
+                <!-- 預計完成日期：現在是可編輯的 input -->
+                <td>
+                    <input type="date" value="${task.dueDate}" 
+                           onchange="updateTaskField(${originalIndex}, 'dueDate', this.value)" 
+                           title="點擊修改預計完成日期">
+                </td>
+                <!-- 分發日期：可編輯 -->
+                <td>
+                    <input type="date" value="${task.createDate}" 
+                           onchange="updateTaskField(${originalIndex}, 'createDate', this.value)" 
+                           title="點擊修改分發日期">
+                </td>
+                <td>
+                    <input type="text" value="${task.filePath}" placeholder="輸入路徑..." 
+                           onchange="updateTaskField(${originalIndex}, 'filePath', this.value)">
+                </td>
+                <td>
+                    <button class="btn-small btn-danger" onclick="deleteTask(${originalIndex})">刪除</button>
+                    <div style="font-size:0.7em; margin-top:5px; color:#555;">
+                        更新:${task.updater}<br>${task.updateTime.split(' ')[1]}
+                    </div>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function switchView(viewName) {
+        const tableDiv = document.getElementById('table-container');
+        const calDiv = document.getElementById('calendar-container');
+        const btnTable = document.getElementById('btn-table');
+        const btnCal = document.getElementById('btn-calendar');
+
+        if (viewName === 'table') {
+            tableDiv.style.display = 'block';
+            calDiv.style.display = 'none';
+            btnTable.classList.add('active-view');
+            btnCal.classList.remove('active-view');
+        } else {
+            tableDiv.style.display = 'none';
+            calDiv.style.display = 'block';
+            btnTable.classList.remove('active-view');
+            btnCal.classList.add('active-view');
+            renderCalendar();
+        }
+    }
+
+    function renderCalendar() {
+        const calEl = document.getElementById('calendar-container');
+        if (calendarInstance) calendarInstance.destroy();
+
+        const events = tasks.map(task => {
+            let color = '#28a745';
+            if (task.status === '已完成') color = '#17a2b8';
+            else if (task.dueDate < new Date().toISOString().split('T')[0]) color = '#dc3545';
+
+            return {
+                title: `[${task.status}] ${task.project}`,
+                start: task.dueDate,
+                backgroundColor: color,
+                borderColor: color,
+                textColor: '#fff',
+                extendedProps: { assignee: task.assignee, path: task.filePath }
+            };
+        });
+
+        calendarInstance = new FullCalendar.Calendar(calEl, {
+            initialView: 'dayGridMonth',
+            locale: 'zh-tw',
+            headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,listWeek' },
+            events: events,
+            eventClick: function(info) {
+                alert(`項目：${info.event.title}\n負責人：${info.event.extendedProps.assignee}\n檔案路徑：${info.event.extendedProps.path || '無'}`);
+            }
+        });
+        calendarInstance.render();
+    }
+
+    // --- 導出功能 ---
+    function exportToCSV() {
+        if (tasks.length === 0) { alert("沒有數據可導出"); return; }
+        let csvContent = "\uFEFF";
+        csvContent += "序號,項目名稱,負責人,狀態,預計完成日期,分發日期,檔案路徑,最後更新人,最後更新時間\n";
+        
+        tasks.forEach(t => {
+            const row = [
+                t.id,
+                `"${t.project.replace(/"/g, '""')}"`,
+                `"${t.assignee.replace(/"/g, '""')}"`,
+                t.status,
+                t.dueDate,
+                t.createDate,
+                `"${t.filePath.replace(/"/g, '""')}"`,
+                t.updater,
+                t.updateTime
+            ].join(",");
+            csvContent += row + "\n";
+        });
+
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        const dateStr = new Date().toISOString().split('T')[0];
+        
+        link.setAttribute("href", url);
+        link.setAttribute("download", `工作任務備份_${dateStr}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    ['new-project', 'new-assignee', 'new-due-date'].forEach(id => {
+        document.getElementById(id).addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') addNewTask();
+        });
+    });
+
+</script>
+
+</body>
+</html>
